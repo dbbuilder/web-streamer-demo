@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WebSocket Viewer with Frame Display</title>
+  <style>
+    body {
+      font-family: monospace;
+      background: #111;
+      color: #0f0;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+
+    h2 {
+      margin-top: 0;
+      color: #0f0;
+    }
+
+    .controls {
+      background: #222;
+      padding: 15px;
+      border: 1px solid #0f0;
+      border-radius: 5px;
+      margin-bottom: 20px;
+    }
+
+    .control-row {
+      margin-bottom: 10px;
+    }
+
+    .control-row:last-child {
+      margin-bottom: 0;
+    }
+
+    input, button, select {
+      font-family: monospace;
+      font-size: 1rem;
+      padding: 8px 12px;
+      margin-right: 5px;
+      background: #000;
+      color: #0f0;
+      border: 1px solid #0f0;
+      border-radius: 3px;
+    }
+
+    button {
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    button:hover {
+      background: #0f0;
+      color: #000;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    button.active {
+      background: #0f0;
+      color: #000;
+      font-weight: bold;
+    }
+
+    input[type="text"] {
+      width: 300px;
+    }
+
+    .view-container {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    .frame-panel, .log-panel {
+      background: #000;
+      border: 1px solid #0f0;
+      border-radius: 5px;
+      padding: 15px;
+      flex: 1;
+      min-width: 300px;
+    }
+
+    .frame-panel.hidden, .log-panel.hidden {
+      display: none;
+    }
+
+    .frame-panel h3, .log-panel h3 {
+      margin-top: 0;
+      color: #0f0;
+      border-bottom: 1px solid #0f0;
+      padding-bottom: 5px;
+    }
+
+    #frameDisplay {
+      width: 100%;
+      max-width: 640px;
+      height: auto;
+      background: #000;
+      border: 2px solid #333;
+      border-radius: 5px;
+      display: block;
+      margin: 10px 0;
+    }
+
+    .stats {
+      font-size: 0.9rem;
+      color: #888;
+      margin-top: 10px;
+    }
+
+    .stats div {
+      margin: 3px 0;
+    }
+
+    .stats .label {
+      color: #0f0;
+      display: inline-block;
+      width: 150px;
+    }
+
+    .stats .value {
+      color: #fff;
+    }
+
+    #log {
+      padding: 10px;
+      background: #000;
+      border: 1px solid #333;
+      height: 400px;
+      overflow-y: scroll;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+      font-size: 0.85rem;
+      border-radius: 3px;
+    }
+
+    .log-entry {
+      margin: 2px 0;
+      padding: 2px 0;
+      border-bottom: 1px solid #222;
+    }
+
+    .log-entry.connected {
+      color: #0f0;
+    }
+
+    .log-entry.error {
+      color: #f00;
+    }
+
+    .log-entry.warning {
+      color: #ff0;
+    }
+
+    .log-entry.message {
+      color: #0ff;
+    }
+
+    .log-entry.frame {
+      color: #f0f;
+    }
+
+    .status-bar {
+      background: #222;
+      padding: 10px 15px;
+      border: 1px solid #0f0;
+      border-radius: 5px;
+      margin-bottom: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .status-indicator {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      margin-right: 8px;
+    }
+
+    .status-indicator.connected {
+      background: #0f0;
+      box-shadow: 0 0 10px #0f0;
+    }
+
+    .status-indicator.disconnected {
+      background: #f00;
+    }
+
+    .button-group {
+      display: inline-block;
+    }
+
+    .clear-btn {
+      background: #333;
+      border-color: #666;
+      color: #aaa;
+    }
+
+    .clear-btn:hover {
+      background: #f00;
+      border-color: #f00;
+      color: #fff;
+    }
+
+    @media (max-width: 768px) {
+      .view-container {
+        flex-direction: column;
+      }
+
+      input[type="text"] {
+        width: 100%;
+        margin-bottom: 5px;
+      }
+
+      .button-group {
+        display: block;
+        margin-top: 10px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>🔌 WebSocket Viewer with Frame Display</h2>
+
+    <div class="controls">
+      <div class="control-row">
+        <label>WebSocket URL:</label>
+        <input type="text" id="wsUrl" value="ws://127.0.0.1:8080" placeholder="ws://127.0.0.1:8080" />
+      </div>
+      <div class="control-row">
+        <button id="connectBtn" onclick="connect()">Connect</button>
+        <button id="disconnectBtn" onclick="disconnect()" disabled>Disconnect</button>
+        <span style="margin: 0 20px;">|</span>
+        <label>View Mode:</label>
+        <button id="btnBoth" class="active" onclick="setViewMode('both')">Both</button>
+        <button id="btnFrames" onclick="setViewMode('frames')">Frames Only</button>
+        <button id="btnLog" onclick="setViewMode('log')">Log Only</button>
+      </div>
+    </div>
+
+    <div class="status-bar">
+      <div>
+        <span class="status-indicator disconnected" id="statusIndicator"></span>
+        <span id="statusText">Disconnected</span>
+      </div>
+      <div class="button-group">
+        <button class="clear-btn" onclick="clearLog()">Clear Log</button>
+        <button class="clear-btn" onclick="clearStats()">Clear Stats</button>
+      </div>
+    </div>
+
+    <div class="view-container">
+      <div class="frame-panel" id="framePanel">
+        <h3>📹 Video Frame</h3>
+        <img id="frameDisplay" alt="No frame received yet" />
+        <div class="stats">
+          <div><span class="label">Frames Received:</span> <span class="value" id="frameCount">0</span></div>
+          <div><span class="label">Frame Rate (FPS):</span> <span class="value" id="fps">0</span></div>
+          <div><span class="label">Last Frame Size:</span> <span class="value" id="frameSize">0 KB</span></div>
+          <div><span class="label">Total Data:</span> <span class="value" id="totalData">0 MB</span></div>
+          <div><span class="label">Latency:</span> <span class="value" id="latency">0 ms</span></div>
+          <div><span class="label">Connection Time:</span> <span class="value" id="connectionTime">0s</span></div>
+        </div>
+      </div>
+
+      <div class="log-panel" id="logPanel">
+        <h3>📋 Message Log</h3>
+        <div id="log"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let socket = null;
+    let frameCount = 0;
+    let totalBytes = 0;
+    let lastFrameTime = 0;
+    let fpsArray = [];
+    let connectionStartTime = 0;
+    let statsInterval = null;
+
+    const logDiv = document.getElementById("log");
+    const frameDisplay = document.getElementById("frameDisplay");
+    const statusIndicator = document.getElementById("statusIndicator");
+    const statusText = document.getElementById("statusText");
+    const connectBtn = document.getElementById("connectBtn");
+    const disconnectBtn = document.getElementById("disconnectBtn");
+
+    function log(msg, type = "info") {
+      const entry = document.createElement("div");
+      entry.className = `log-entry ${type}`;
+      const timestamp = new Date().toLocaleTimeString();
+      entry.textContent = `[${timestamp}] ${msg}`;
+      logDiv.appendChild(entry);
+      logDiv.scrollTop = logDiv.scrollHeight;
+
+      // Keep log size manageable
+      if (logDiv.children.length > 500) {
+        logDiv.removeChild(logDiv.firstChild);
+      }
+    }
+
+    function updateStatus(connected) {
+      if (connected) {
+        statusIndicator.className = "status-indicator connected";
+        statusText.textContent = "Connected";
+        statusText.style.color = "#0f0";
+        connectBtn.disabled = true;
+        disconnectBtn.disabled = false;
+      } else {
+        statusIndicator.className = "status-indicator disconnected";
+        statusText.textContent = "Disconnected";
+        statusText.style.color = "#f00";
+        connectBtn.disabled = false;
+        disconnectBtn.disabled = true;
+      }
+    }
+
+    function updateStats() {
+      // Update FPS
+      if (fpsArray.length > 0) {
+        const avgFps = fpsArray.reduce((a, b) => a + b, 0) / fpsArray.length;
+        document.getElementById("fps").textContent = avgFps.toFixed(1);
+      }
+
+      // Update connection time
+      if (connectionStartTime > 0) {
+        const elapsed = Math.floor((Date.now() - connectionStartTime) / 1000);
+        document.getElementById("connectionTime").textContent = `${elapsed}s`;
+      }
+    }
+
+    function displayFrame(frameData, timestamp) {
+      frameDisplay.src = frameData;
+      frameCount++;
+
+      // Calculate frame size
+      const frameBytes = frameData.length;
+      totalBytes += frameBytes;
+      const frameSizeKB = (frameBytes / 1024).toFixed(2);
+      const totalDataMB = (totalBytes / 1024 / 1024).toFixed(2);
+
+      // Calculate FPS
+      const now = Date.now();
+      if (lastFrameTime > 0) {
+        const timeDiff = now - lastFrameTime;
+        const instantFps = 1000 / timeDiff;
+        fpsArray.push(instantFps);
+        if (fpsArray.length > 10) fpsArray.shift(); // Keep last 10 samples
+      }
+      lastFrameTime = now;
+
+      // Calculate latency
+      const latency = timestamp ? now - timestamp : 0;
+
+      // Update UI
+      document.getElementById("frameCount").textContent = frameCount;
+      document.getElementById("frameSize").textContent = `${frameSizeKB} KB`;
+      document.getElementById("totalData").textContent = `${totalDataMB} MB`;
+      document.getElementById("latency").textContent = `${latency} ms`;
+    }
+
+    function connect() {
+      const url = document.getElementById("wsUrl").value.trim();
+      if (!url.startsWith("ws://") && !url.startsWith("wss://")) {
+        alert("Please enter a valid ws:// or wss:// URL");
+        return;
+      }
+      if (socket) {
+        socket.close();
+      }
+
+      log(`Connecting to ${url}...`, "info");
+      try {
+        socket = new WebSocket(url);
+
+        socket.onopen = () => {
+          log("✅ Connected successfully", "connected");
+          updateStatus(true);
+          connectionStartTime = Date.now();
+          statsInterval = setInterval(updateStats, 1000);
+        };
+
+        socket.onmessage = (event) => {
+          try {
+            // Try to parse as JSON first
+            const data = JSON.parse(event.data);
+
+            if (data.type === "frame" && data.data) {
+              // Display frame
+              displayFrame(data.data, data.timestamp);
+              log(`📹 Frame received (${frameCount})`, "frame");
+            } else if (data.type === "connected") {
+              log(`📨 Server message: ${data.message}`, "message");
+            } else {
+              log(`📨 JSON message: ${JSON.stringify(data)}`, "message");
+            }
+          } catch (e) {
+            // Not JSON, display as text
+            log(`📨 Text message: ${event.data}`, "message");
+          }
+        };
+
+        socket.onerror = (err) => {
+          log(`❌ WebSocket error: ${err.message || "Unknown error"}`, "error");
+          console.error("WebSocket error:", err);
+        };
+
+        socket.onclose = (e) => {
+          log(`🔌 Connection closed (code: ${e.code}, reason: ${e.reason || "No reason provided"})`, "warning");
+          updateStatus(false);
+          if (statsInterval) {
+            clearInterval(statsInterval);
+            statsInterval = null;
+          }
+        };
+      } catch (err) {
+        log(`⚠️ Exception: ${err.message}`, "error");
+        console.error("Connection exception:", err);
+      }
+    }
+
+    function disconnect() {
+      if (socket) {
+        socket.close();
+        socket = null;
+        log("🔌 Disconnected manually", "info");
+        updateStatus(false);
+      }
+    }
+
+    function clearLog() {
+      logDiv.innerHTML = "";
+      log("Log cleared", "info");
+    }
+
+    function clearStats() {
+      frameCount = 0;
+      totalBytes = 0;
+      fpsArray = [];
+      lastFrameTime = 0;
+      connectionStartTime = Date.now();
+
+      document.getElementById("frameCount").textContent = "0";
+      document.getElementById("fps").textContent = "0";
+      document.getElementById("frameSize").textContent = "0 KB";
+      document.getElementById("totalData").textContent = "0 MB";
+      document.getElementById("latency").textContent = "0 ms";
+      document.getElementById("connectionTime").textContent = "0s";
+
+      frameDisplay.src = "";
+      log("Stats cleared", "info");
+    }
+
+    function setViewMode(mode) {
+      const framePanel = document.getElementById("framePanel");
+      const logPanel = document.getElementById("logPanel");
+      const btnBoth = document.getElementById("btnBoth");
+      const btnFrames = document.getElementById("btnFrames");
+      const btnLog = document.getElementById("btnLog");
+
+      // Remove active class from all buttons
+      btnBoth.classList.remove("active");
+      btnFrames.classList.remove("active");
+      btnLog.classList.remove("active");
+
+      switch(mode) {
+        case "both":
+          framePanel.classList.remove("hidden");
+          logPanel.classList.remove("hidden");
+          btnBoth.classList.add("active");
+          break;
+        case "frames":
+          framePanel.classList.remove("hidden");
+          logPanel.classList.add("hidden");
+          btnFrames.classList.add("active");
+          break;
+        case "log":
+          framePanel.classList.add("hidden");
+          logPanel.classList.remove("hidden");
+          btnLog.classList.add("active");
+          break;
+      }
+    }
+
+    // Initialize with status update
+    updateStatus(false);
+
+    // Log initial message
+    log("WebSocket viewer ready. Enter a URL and click Connect.", "info");
+  </script>
+</body>
+</html>

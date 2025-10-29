@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Webcam Viewer</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background-color: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        #viewer {
+            width: 100%;
+            max-width: 640px;
+            border: 2px solid #333;
+            border-radius: 5px;
+            background-color: #000;
+            min-height: 480px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+        }
+        .status {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 5px;
+            font-weight: bold;
+        }
+        .status.connected {
+            background-color: #d4edda;
+            color: #155724;
+        }
+        .status.disconnected {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+        .status.waiting {
+            background-color: #fff3cd;
+            color: #856404;
+        }
+        .stats {
+            margin-top: 20px;
+            font-family: monospace;
+            background-color: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+        }
+        img {
+            max-width: 100%;
+            height: auto;
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📺 Webcam Viewer</h1>
+        
+        <div id="viewer">
+            <div>Waiting for stream...</div>
+        </div>
+        
+        <div id="status" class="status waiting">
+            ⏳ Connecting...
+        </div>
+        
+        <div class="stats">
+            <div>FPS: <span id="fps">0</span></div>
+            <div>Frames Received: <span id="frameCount">0</span></div>
+            <div>Latency: <span id="latency">0 ms</span></div>
+        </div>
+    </div>
+    
+    <script>
+        // WebSocket connection
+        let ws = null;
+        
+        // Statistics
+        let frameCount = 0;
+        let lastFrameTime = 0;
+        let fps = 0;
+        
+        // DOM elements
+        const viewer = document.getElementById('viewer');
+        const statusDiv = document.getElementById('status');
+        
+        // Logging function
+        function log(message) {
+            const timestamp = new Date().toISOString();
+            console.log(`[${timestamp}] ${message}`);
+        }
+        
+        // Error logging function
+        function logError(message, error) {
+            const timestamp = new Date().toISOString();
+            console.error(`[${timestamp}] ERROR: ${message}`, error);
+        }
+        
+        // Update status display
+        function updateStatus(type, message) {
+            statusDiv.className = `status ${type}`;
+            statusDiv.textContent = message;
+        }
+        
+        // Connect to WebSocket server
+        function connectWebSocket() {
+            try {
+                // Use current page's host for WebSocket connection
+                const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                const wsUrl = `${wsProtocol}//${window.location.host}`;
+                
+                log(`Connecting to WebSocket: ${wsUrl}`);
+                ws = new WebSocket(wsUrl);
+                
+                ws.onopen = () => {
+                    log('WebSocket connected');
+                    updateStatus('connected', '✓ Connected - Waiting for Stream');
+                };
+                
+                ws.onclose = () => {
+                    log('WebSocket disconnected');
+                    updateStatus('disconnected', '⚠ Disconnected from Server');
+                    viewer.innerHTML = '<div>Connection lost. Reconnecting...</div>';
+                    
+                    // Attempt to reconnect after 3 seconds
+                    setTimeout(connectWebSocket, 3000);
+                };
+                
+                ws.onerror = (error) => {
+                    logError('WebSocket error', error);
+                    updateStatus('disconnected', '⚠ Connection Error');
+                };
+                
+                ws.onmessage = (event) => {
+                    try {
+                        const data = JSON.parse(event.data);
+                        
+                        // Handle frame data
+                        if (data.type === 'frame') {
+                            displayFrame(data.data, data.timestamp);
+                        } else if (data.type === 'connected') {
+                            log('Received welcome message from server');
+                        }
+                    } catch (error) {
+                        logError('Failed to parse WebSocket message', error);
+                    }
+                };
+                
+            } catch (error) {
+                logError('Failed to create WebSocket connection', error);
+                updateStatus('disconnected', '⚠ Connection Failed');
+                
+                // Attempt to reconnect after 3 seconds
+                setTimeout(connectWebSocket, 3000);
+            }
+        }
+        
+        // Display received frame
+        function displayFrame(imageData, timestamp) {
+            try {
+                // Create or update image element
+                let img = viewer.querySelector('img');
+                if (!img) {
+                    img = document.createElement('img');
+                    viewer.innerHTML = '';
+                    viewer.appendChild(img);
+                }
+                
+                // Set image source
+                img.src = imageData;
+                
+                // Update statistics
+                frameCount++;
+                
+                // Calculate FPS
+                const now = performance.now();
+                if (lastFrameTime > 0) {
+                    const delta = now - lastFrameTime;
+                    fps = Math.round(1000 / delta);
+                }
+                lastFrameTime = now;
+                
+                // Calculate latency
+                const latency = Date.now() - timestamp;
+                
+                // Update stats display
+                document.getElementById('fps').textContent = fps;
+                document.getElementById('frameCount').textContent = frameCount;
+                document.getElementById('latency').textContent = latency + ' ms';
+                
+                // Update status
+                updateStatus('connected', '✓ Receiving Stream');
+                
+            } catch (error) {
+                logError('Failed to display frame', error);
+            }
+        }
+        
+        // Auto-connect on page load
+        window.addEventListener('load', () => {
+            log('Page loaded');
+            connectWebSocket();
+        });
+        
+        // Clean up on page unload
+        window.addEventListener('beforeunload', () => {
+            if (ws) {
+                ws.close();
+            }
+        });
+    </script>
+</body>
+</html>
